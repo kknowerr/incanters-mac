@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Run Sindruid's Windows launcher in a dedicated Linux Wine prefix.
+set -eu
+umask 077
+
+fail() {
+    printf 'Incanters: %s\n' "$*" >&2
+    exit 1
+}
+
+usage() {
+    cat <<'HELP'
+Usage: ./linux/incanters [play | install PATH | doctor | direct]
+  install PATH   Run the local SindruidLauncherSetup.exe with Wine
+  play           Launch through Sindruid for updates and sign-in (default)
+  doctor         Check Wine, display, Vulkan devices and installed files
+  direct         Open the current build for signed-out graphics testing
+HELP
+}
+
+action=${1:-play}
+case "$action" in
+    help|-h|--help) usage; exit 0 ;;
+    install) [[ $# == 2 ]] || fail "Use install /path/to/SindruidLauncherSetup.exe" ;;
+    play|direct|doctor) [[ $# -le 1 ]] || fail "Unexpected arguments. See --help." ;;
+    *) usage >&2; exit 2 ;;
+esac
+
+[[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] ||
+    fail "Use 64-bit Intel/AMD Linux. On a Mac use ./scripts/launch."
+data=${XDG_DATA_HOME:-"$HOME/.local/share"}
+[[ $data == /* ]] || fail "XDG_DATA_HOME must be an absolute path."
+export WINEPREFIX="$data/incanters/prefix"
+export WINEARCH=win64
+export WINEDLLOVERRIDES='winemenubuilder.exe=d'
+export WINEDEBUG=${WINEDEBUG:--all,err+all}
+app="$WINEPREFIX/drive_c/users/${USER:-$(id -un)}/AppData/Local/Incanters"
+
+command -v wine >/dev/null || fail "Install 64-bit Wine with Vulkan support."
+command -v wineboot >/dev/null || fail "Install the Wine utilities including wineboot."
+[[ -n ${DISPLAY:-} || -n ${WAYLAND_DISPLAY:-} ]] ||
+    fail "Run this from your graphical desktop session."
+
+check_launcher() {
+    [[ -f "$app/launcher/Launcher.exe" && -s "$app/launcher/Launcher.exe" ]] ||
+        fail "Launcher missing. Run ./linux/incanters install /path/to/SindruidLauncherSetup.exe"
+}
+
+select_build() {
+    [[ -f "$app/state.cfg" ]] || fail "Install Incanters from the Sindruid launcher first."
+    local current
+    current=$(awk '$1=="current" && $2=="=" {sub(/\r$/, "", $3); print $3; exit}' "$app/state.cfg")
+    [[ $current =~ ^[0-9]+-[a-f0-9]+$ ]] ||
+        fail "Invalid current build. Use Verify files in the launcher."
+    build="$app/builds/$current"
+    [[ -f "$build/Incanters.exe" && -s "$build/Incanters.exe" ]] || fail "Current build missing. Use Verify files in the launcher."
+}
+
+case "$action" in
+    install)
+        [[ -f "$2" && -s "$2" && -r "$2" ]] || fail "Supply a readable local SindruidLauncherSetup.exe."
+        installer=$(cd -- "$(dirname -- "$2")" && pwd -P)/$(basename -- "$2")
+        mkdir -p "$WINEPREFIX"
+        wineboot -i
+        exec wine "$installer"
+        ;;
+    play)
+        check_launcher
+        cd "$app"
+        exec wine launcher/Launcher.exe --play
+        ;;
+    direct)
+        select_build
+        cd "$build"
+        printf 'Direct graphics test. In-game sign-in may be unavailable.\n'
+        exec wine ./Incanters.exe
+        ;;
+    doctor)
+        wine --version
+        command -v vulkaninfo >/dev/null || fail "Install vulkan-tools for this check."
+        summary=$(LC_ALL=C vulkaninfo --summary) || fail "Vulkan failed. Check your 64-bit GPU driver."
+        printf '%s\n' "$summary" | awk '/deviceName|deviceType|apiVersion/ {print}'
+        grep -Eq 'deviceType.*(DISCRETE_GPU|INTEGRATED_GPU|VIRTUAL_GPU)' <<<"$summary" ||
+            fail "No hardware Vulkan GPU was reported. Check for a missing driver or software rendering."
+        check_launcher
+        select_build
+        printf 'Found Sindruid and build %s. Use ./linux/incanters play to sign in.\n' "${build##*/}"
+        ;;
+esac

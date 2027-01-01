@@ -11,7 +11,7 @@ export VK_ICD_FILENAMES="$VK_DRIVER_FILES"
 export MVK_CONFIG_LOG_LEVEL=1
 
 cd "$WINEPREFIX/drive_c/users/$USER/AppData/Local/Incanters"
-build=$(awk '$1=="current" && $2=="=" {print $3;exit}' state.cfg)
+build=$(awk '$1=="current" && $2=="=" {sub(/\r$/, "", $3); print $3; exit}' state.cfg)
 [[ "$build" =~ ^[0-9]+-[a-f0-9]+$ ]]
 cd "builds/$build"
 exec wine ./Incanters.exe > "$root/last-game.log" 2>&1

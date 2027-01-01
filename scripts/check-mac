@@ -1,0 +1,74 @@
+#!/bin/zsh
+# Check the standard installation without starting the game or launcher.
+set -eu
+export PATH="/usr/bin:/bin:/usr/sbin:/sbin"
+export LC_ALL=C
+
+fail() {
+    printf 'Mac check failed. %s\n' "$1" >&2
+    exit 1
+}
+
+[[ "$(uname -s)" = Darwin && "$(sysctl -in hw.optional.arm64)" = 1 ]] ||
+    fail "This setup requires Apple silicon macOS."
+arch -x86_64 /usr/bin/true 2>/dev/null ||
+    fail "Rosetta could not run an x86-64 process. Install Rosetta and try again."
+printf 'Rosetta ran an x86-64 process.\n'
+
+root="$HOME/Library/Application Support/Incanters"
+wine="$root/Wine Devel.app/Contents/Resources/wine/bin/wine"
+[[ -x "$wine" ]] || fail "Install the bundled x64 Wine version using the README."
+wine_version=$("$wine" --version) || fail "Bundled Wine could not start."
+printf 'Bundled Wine is %s.\n' "$wine_version"
+
+driver="$root/MoltenVK-Incanters"
+icd="$driver/MoltenVK_icd.json"
+library="$driver/libMoltenVK.dylib"
+[[ -f "$icd" && -f "$library" ]] ||
+    fail "Install the patched MoltenVK directory using the README."
+[[ "$(plutil -extract ICD.library_path raw "$icd" 2>/dev/null)" = ./libMoltenVK.dylib &&
+   "$(plutil -extract ICD.is_portability_driver raw "$icd" 2>/dev/null)" = true ]] ||
+    fail "Restore MoltenVK_icd.json from the patched MoltenVK build."
+lipo -verify_arch x86_64 "$library" 2>/dev/null &&
+    codesign --verify --strict "$library" 2>/dev/null ||
+    fail "Rebuild and install the signed x86-64 MoltenVK library using the README."
+printf 'The MoltenVK ICD points to a signed x86-64 library.\n'
+
+game="$root/Bottle/drive_c/users/$USER/AppData/Local/Incanters"
+launcher="$game/launcher/Launcher.exe"
+[[ -s "$launcher" && "$(file -b "$launcher")" = "PE32+ executable"*x86-64* ]] ||
+    fail "Install the official x86-64 Sindruid launcher into this Wine prefix."
+[[ -f "$game/state.cfg" ]] ||
+    fail "Install Incanters in the Sindruid launcher first."
+build=$(awk '$1=="current" && $2=="=" {sub(/\r$/, "", $3); print $3; exit}' "$game/state.cfg")
+[[ "$build" =~ '^[0-9]+-[a-f0-9]+$' ]] ||
+    fail "The launcher did not record a valid current build. Open the launcher and verify files."
+build_dir="$game/builds/$build"
+manifest="$build_dir/.manifest"
+[[ ! -L "$game/builds" && ! -L "$build_dir" && ! -L "$manifest" && -f "$manifest" ]] ||
+    fail "The current build manifest is missing or redirected. Verify files in the launcher."
+
+count=0
+has_game=0
+while IFS=$' \t' read -r kind equals expected size name || [[ -n "$kind" ]]; do
+    [[ "$kind" = file ]] || continue
+    name=${name%$'\r'}
+    [[ "$equals" = '=' && "$expected" =~ '^[a-f0-9]{64}$' && "$size" =~ '^[0-9]+$' &&
+       "$name" =~ '^[A-Za-z0-9][A-Za-z0-9._-]*$' ]] ||
+        fail "A manifest file record is unreadable. Verify files in the launcher."
+    game_file="$build_dir/$name"
+    [[ ! -L "$game_file" && -f "$game_file" && "$(stat -f %z "$game_file")" = "$size" ]] ||
+        fail "$name is missing, redirected, or the wrong size. Verify files in the launcher."
+    actual=$(shasum -a 256 < "$game_file") || fail "Could not hash $name."
+    [[ "${actual%% *}" = "$expected" ]] ||
+        fail "$name has a different SHA-256 digest. Verify files in the launcher."
+    if [[ "$name" = Incanters.exe && "$size" != 0 ]]; then
+        has_game=1
+    fi
+    count=$((count + 1))
+done < "$manifest"
+[[ "$has_game" = 1 ]] ||
+    fail "The manifest did not contain Incanters.exe. Verify files in the launcher."
+
+printf 'Sindruid launcher found. All %d listed files match the local manifest for build %s.\n' "$count" "$build"
+printf 'Installation checks passed. Use ./scripts/launch to start through Sindruid.\n'

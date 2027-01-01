@@ -1,0 +1,33 @@
+#!/bin/bash
+# First install only. Leave any existing Wine prefix and sign-in intact.
+set -eu
+umask 077
+repo=$(cd "$(dirname "$0")/.." && pwd)
+root="$HOME/Library/Application Support/Incanters"
+archive="$HOME/Downloads/wine-devel-11.23-macos-x64.tar.xz"
+setup="$HOME/Downloads/SindruidLauncherSetup.exe"
+driver="$repo/.build/MoltenVK-Incanters"
+expected=65b8b5c9a3efce2c9048e3f1210d2e16800266fd641b4ed608a74332fad23a40
+fail() { printf 'Incanters: %s\n' "$1" >&2; exit 1; }
+
+[[ ! -e "$root" && ! -L "$root" ]] ||
+    fail "An installation directory already exists. Run ./scripts/check-mac to inspect it."
+arch -x86_64 /usr/bin/true 2>/dev/null || fail "Install Rosetta first."
+[[ -f "$driver/libMoltenVK.dylib" && -f "$driver/MoltenVK_icd.json" ]] ||
+    fail "Build the graphics driver with ./scripts/rebuild.sh first."
+[[ -f "$archive" && -f "$setup" ]] ||
+    fail "Put the Wine Devel 11.23 x64 archive and SindruidLauncherSetup.exe in Downloads."
+actual=$(shasum -a 256 < "$archive")
+[[ "${actual%% *}" == "$expected" ]] || fail "Wine archive checksum mismatch. Check the download."
+
+mkdir "$root"
+tar -xf "$archive" -C "$root"
+cp -R "$driver" "$root/"
+bin="$root/Wine Devel.app/Contents/Resources/wine/bin"
+export PATH="$bin:/usr/bin:/bin:/usr/sbin:/sbin"
+export WINEPREFIX="$root/Bottle"
+export WINEDLLOVERRIDES="winemenubuilder.exe=d"
+export VK_DRIVER_FILES="$root/MoltenVK-Incanters/MoltenVK_icd.json"
+export VK_ICD_FILENAMES="$VK_DRIVER_FILES"
+"$bin/wineboot" -i
+exec "$bin/wine" "$setup"

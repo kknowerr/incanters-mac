@@ -14,3 +14,5 @@ drive_c/
 .env*
 __pycache__/
 graphify-out/
+prefix/
+*.reg
