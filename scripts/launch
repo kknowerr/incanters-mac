@@ -1,0 +1,15 @@
+#!/bin/zsh
+set -eu
+umask 077
+root="$HOME/Library/Application Support/Incanters"
+export WINEPREFIX="$root/Bottle"
+export PATH="$root/Wine Devel.app/Contents/Resources/wine/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+export WINEDLLOVERRIDES="winemenubuilder.exe=d"
+export WINEDEBUG="-all,err+all"
+export VK_DRIVER_FILES="$root/MoltenVK-Incanters/MoltenVK_icd.json"
+export VK_ICD_FILENAMES="$VK_DRIVER_FILES"
+export MVK_CONFIG_LOG_LEVEL=1
+
+# Use the Play shortcut installed by Sindruid, keeping updates and login in the launcher.
+cd "$WINEPREFIX/drive_c/users/$USER/AppData/Local/Incanters"
+exec wine launcher/Launcher.exe --play > "$root/last-launch.log" 2>&1

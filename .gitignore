@@ -1,0 +1,16 @@
+.DS_Store
+.build/
+*.log
+*.token
+*.cfg
+*.exe
+*.dll
+*.dylib
+*.app/
+*.tar*
+*.zip
+Bottle/
+drive_c/
+.env*
+__pycache__/
+graphify-out/

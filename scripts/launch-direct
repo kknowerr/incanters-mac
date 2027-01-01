@@ -1,0 +1,17 @@
+#!/bin/zsh
+set -eu
+umask 077
+root="$HOME/Library/Application Support/Incanters"
+export WINEPREFIX="$root/Bottle"
+export PATH="$root/Wine Devel.app/Contents/Resources/wine/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+export WINEDLLOVERRIDES="winemenubuilder.exe=d"
+export WINEDEBUG="-all,err+all"
+export VK_DRIVER_FILES="$root/MoltenVK-Incanters/MoltenVK_icd.json"
+export VK_ICD_FILENAMES="$VK_DRIVER_FILES"
+export MVK_CONFIG_LOG_LEVEL=1
+
+cd "$WINEPREFIX/drive_c/users/$USER/AppData/Local/Incanters"
+build=$(awk '$1=="current" && $2=="=" {print $3;exit}' state.cfg)
+[[ "$build" =~ ^[0-9]+-[a-f0-9]+$ ]]
+cd "builds/$build"
+exec wine ./Incanters.exe > "$root/last-game.log" 2>&1
